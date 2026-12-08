@@ -1,0 +1,1786 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Steam Card Deck</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            apple: {
+              bg: '#f5f5f7',
+              card: '#ffffff',
+              border: 'rgba(0, 0, 0, 0.08)',
+              ink: '#1d1d1f',
+              muted: '#6e6e73',
+              blue: '#1d1d1f',
+              blueHover: '#3a3a3c'
+            }
+          },
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', 'Inter', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      background-color: #f5f5f7;
+      color: #1d1d1f;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 3D card stage and front-to-back flip */
+    .stage-3d {
+      perspective: 1600px;
+      touch-action: pan-y;
+      user-select: none;
+    }
+
+    .card-slide {
+      transition: transform 0.36s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.25s ease, border-color 0.2s ease, box-shadow 0.22s ease;
+      transform-style: preserve-3d;
+      will-change: transform, opacity;
+    }
+
+    .card-slide.is-dragging {
+      transition: none;
+    }
+
+    .flip-box {
+      perspective: 1600px;
+      width: 100%;
+      height: 100%;
+    }
+
+    .flip-inner {
+      display: grid;
+      width: 100%;
+      height: 100%;
+      transform-style: preserve-3d;
+      transition: transform 0.56s cubic-bezier(0.25, 1, 0.5, 1);
+    }
+
+    .flip-inner.is-flipped {
+      transform: rotateY(180deg);
+    }
+
+    .flip-face {
+      grid-area: 1 / 1;
+      width: 100%;
+      aspect-ratio: 460 / 215;
+      display: flex;
+      flex-direction: column;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      background: #ffffff;
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      border-radius: 26px;
+      overflow: hidden;
+    }
+
+    .flip-face-active {
+      box-shadow: 0 0 0 2.5px #1d1d1f, 0 20px 44px -16px rgba(0, 0, 0, 0.14);
+    }
+
+    .flip-face-back {
+      transform: rotateY(180deg);
+      box-shadow: 0 0 0 2.5px #1d1d1f, 0 20px 44px -16px rgba(0, 0, 0, 0.14);
+    }
+
+    /* Dedicated artwork frame matched to Steam 460x215 header aspect while filling card height */
+    .artwork-frame {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      aspect-ratio: 460 / 215;
+      background-color: #ffffff;
+      overflow: hidden;
+    }
+
+    .artwork-img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+      object-position: center;
+      transition: transform 0.3s ease;
+    }
+  </style>
+</head>
+<body class="bg-[#f5f5f7] text-[#1d1d1f] font-sans h-screen w-screen flex flex-col items-center justify-center relative select-none">
+  <!-- Main side-by-side card stage -->
+  <main id="cardStage" class="stage-3d w-full max-w-[1160px] mx-auto px-4 sm:px-6 flex flex-col items-center justify-center gap-4">
+    <div id="deckViewport" class="w-full flex items-center justify-center gap-4 lg:gap-6">
+      <!-- JS rendered cards -->
+    </div>
+
+    <div id="outsideCardBar" class="w-full max-w-[480px] flex items-center justify-between gap-3 px-1">
+      <!-- JS rendered title, playtime, and actions -->
+    </div>
+
+    <div id="cardDots" class="flex items-center justify-center gap-1.5 pt-1">
+      <!-- JS rendered pagination dots -->
+    </div>
+
+    <!-- Centered Home button + Search icon without layout shift -->
+    <div id="bottomDockBar" class="w-full max-w-[540px] relative z-20 flex items-center justify-center">
+      <div id="bottomDockCluster" class="flex items-center justify-center gap-2 transition-all">
+        <button
+          id="homeCardBtn"
+          type="button"
+          aria-label="첫 카드로 이동"
+          title="첫 카드 (Home)"
+          class="w-10 h-10 rounded-full bg-[#ffffff]/90 hover:bg-[#ffffff] border border-black/[0.08] text-[#1d1d1f] flex items-center justify-center shadow-2xs transition shrink-0"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z" />
+          </svg>
+        </button>
+
+        <button
+          id="searchToggleBtn"
+          type="button"
+          aria-label="Steam 라이브러리 검색"
+          title="검색"
+          class="w-10 h-10 rounded-full bg-[#ffffff]/90 hover:bg-[#ffffff] border border-black/[0.08] text-[#1d1d1f] flex items-center justify-center shadow-2xs transition shrink-0"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path stroke-linecap="round" d="m20 20-3.5-3.5" />
+          </svg>
+        </button>
+
+        <button
+          id="dockLoginBtn"
+          type="button"
+          aria-label="계정"
+          title="계정"
+          class="w-10 h-10 rounded-full bg-[#ffffff]/90 hover:bg-[#ffffff] border border-black/[0.08] text-[#1d1d1f] flex items-center justify-center shadow-2xs transition shrink-0"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
+          </svg>
+        </button>
+
+        <!-- Search bar aligned right beside the Home button when expanded -->
+        <div
+          id="searchFieldWrap"
+          class="hidden items-center gap-2 bg-[#ffffff]/95 backdrop-blur-md border border-black/[0.08] rounded-full px-3.5 h-10 shadow-2xs focus-within:bg-[#ffffff] focus-within:border-[#1d1d1f] transition w-52 sm:w-64"
+        >
+          <svg class="w-4 h-4 text-[#6e6e73] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path stroke-linecap="round" d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            id="cardSearchInput"
+            type="text"
+            placeholder="게임 제목 또는 AppID..."
+            class="flex-1 bg-transparent text-xs sm:text-sm text-[#1d1d1f] placeholder-[#6e6e73] focus:outline-none min-w-0"
+          />
+          <button
+            id="closeSearchBtn"
+            type="button"
+            aria-label="검색 닫기"
+            class="text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <!-- Search results dropdown opening upward from bottom bar -->
+      <div
+        id="cardSearchResults"
+        class="hidden absolute left-0 right-0 bottom-12 bg-[#ffffff]/95 backdrop-blur-xl border border-black/[0.08] rounded-2xl shadow-xl overflow-hidden max-h-60 overflow-y-auto"
+      ></div>
+    </div>
+  </main>
+
+  <!-- Minimal play overlay -->
+  <div id="playOverlay" class="hidden fixed inset-0 z-40 bg-black/35 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-[#ffffff]/95 backdrop-blur-xl border border-black/[0.08] ring-2 ring-[#1d1d1f] rounded-[26px] w-full max-w-[480px] overflow-hidden shadow-2xl">
+      <div class="artwork-frame">
+        <img id="playOverlayCover" src="" alt="" class="artwork-img" />
+      </div>
+      <div class="p-6 space-y-5">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-xs font-medium text-[#6e6e73]">플레이 중</div>
+            <h2 id="playOverlayTitle" class="text-xl font-semibold tracking-tight text-[#1d1d1f] truncate"></h2>
+          </div>
+          <div id="playOverlayClock" class="text-lg font-semibold font-mono text-[#1d1d1f] shrink-0">00:00:00</div>
+        </div>
+
+        <button
+          id="stopPlayOverlayBtn"
+          type="button"
+          class="w-full py-2.5 rounded-full bg-[#1d1d1f] hover:bg-[#3a3a3c] text-white text-sm font-medium transition"
+        >
+          종료
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Steam login window modal -->
+  <div id="syncModal" class="hidden fixed inset-0 z-50 bg-black/35 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-[#ffffff] border border-black/[0.08] rounded-[26px] w-full max-w-md my-auto overflow-hidden shadow-2xl">
+      <div class="px-6 py-4 border-b border-black/[0.08] flex items-center justify-between">
+        <h2 class="text-base font-semibold tracking-tight text-[#1d1d1f]">계정</h2>
+        <button id="closeSyncModalBtn" type="button" class="px-3 py-1 rounded-full bg-[#f5f5f7] hover:bg-[#e8e8ed] text-xs font-medium text-[#1d1d1f] transition">
+          닫기
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4">
+        <div id="loggedInAccountBox" class="rounded-xl bg-[#f5f5f7] border border-black/[0.08] p-4 flex items-center justify-between gap-3">
+          <div class="min-w-0 space-y-0.5">
+            <div class="text-[11px] text-[#6e6e73]">현재 계정</div>
+            <div id="loggedInSteamIdText" class="text-sm font-semibold font-mono text-[#1d1d1f] truncate">로그인 안 됨</div>
+          </div>
+          <button
+            id="logoutSteamBtn"
+            type="button"
+            class="px-3.5 py-1.5 rounded-full bg-[#ffffff] hover:bg-[#e8e8ed] border border-black/[0.08] text-xs font-medium text-[#1d1d1f] transition shrink-0"
+          >
+            로그아웃
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button
+            id="steamOpenIdLoginBtn"
+            type="button"
+            class="flex-1 py-2.5 rounded-full bg-[#1d1d1f] hover:bg-[#3a3a3c] text-white text-xs font-medium transition"
+          >
+            Steam 로그인
+          </button>
+          <button
+            id="returnHomeFromAccountBtn"
+            type="button"
+            class="px-4 py-2.5 rounded-full bg-[#f5f5f7] hover:bg-[#e8e8ed] text-[#1d1d1f] text-xs font-medium transition shrink-0"
+          >
+            홈으로
+          </button>
+        </div>
+
+        <form id="steamApiForm" class="hidden">
+          <input id="openidCallbackInput" type="hidden" />
+          <button id="applyOpenIdBtn" type="button" class="hidden"></button>
+          <input id="steamIdInput" type="hidden" />
+          <input id="apiKeyInput" type="hidden" />
+          <input id="publicProxyCheck" type="checkbox" class="hidden" />
+          <input id="rememberKeyCheck" type="checkbox" class="hidden" />
+          <input id="proxyUrlInput" type="hidden" />
+          <button id="fetchApiBtn" type="submit" class="hidden"></button>
+          <button id="loadSampleBtn" type="button" class="hidden"></button>
+        </form>
+
+        <div id="syncStatusText" class="hidden rounded-xl px-3.5 py-2.5 text-xs font-medium bg-[#f5f5f7] border border-black/[0.08] text-[#1d1d1f] whitespace-pre-line"></div>
+
+        <textarea id="jsonTextarea" class="hidden"></textarea>
+        <button id="copyJsonBtn" type="button" class="hidden"></button>
+        <button id="downloadJsonBtn" type="button" class="hidden"></button>
+        <button id="mergeJsonBtn" type="button" class="hidden"></button>
+        <button id="replaceJsonBtn" type="button" class="hidden"></button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = 'nintendo_cards_only_v2';
+      const API_KEY_STORAGE = 'nintendo_cards_only_api_v2';
+
+      // Broad Steam catalog so every library entry immediately has a matching card
+      const STEAM_CATALOG = [
+        { appid: 413150, title: 'Stardew Valley', genre: 'Simulation · Indie', developer: 'ConcernedApe', playtimeMinutes: 5120, lastPlayed: '2026-12-08', note: '온실 고대 과일 수확 준비 완료.', summary: '농장을 가꾸고 동물을 키우며 광산을 탐험해 펠리컨 마을을 되살리는 전원 시뮬레이션 게임입니다.' },
+        { appid: 1145360, title: 'Hades', genre: 'Action · Roguelike', developer: 'Supergiant Games', playtimeMinutes: 2940, lastPlayed: '2026-12-06', note: '아테나 대시 빌드 테스트 중.', summary: '올림포스 신들의 축복과 지하 세계의 무기를 조합해 지옥에서 탈출하는 로그라이크 액션 게임입니다.' },
+        { appid: 367520, title: 'Hollow Knight', genre: 'Action · Metroidvania', developer: 'Team Cherry', playtimeMinutes: 2420, lastPlayed: '2026-12-03', note: '만신전 보스 패턴 연습.', summary: '할로우네스트의 지하 왕국을 탐험하며 정교한 검술과 고대 능력을 익히는 메트로배니아 액션입니다.' },
+        { appid: 1245620, title: 'ELDEN RING', genre: 'Action RPG · Open World', developer: 'FromSoftware', playtimeMinutes: 5360, lastPlayed: '2026-11-29', note: '장비 중량 밸런스 유지.', summary: '틈새의 땅을 모험하며 데미갓들과 맞서고 엘든 링의 비밀을 파헤치는 오픈월드 액션 RPG입니다.' },
+        { appid: 620, title: 'Portal 2', genre: 'Puzzle · Co-op', developer: 'Valve', playtimeMinutes: 780, lastPlayed: '2026-11-12', note: '협동 테스트 룸 다시 해보기.', summary: '포털 건을 활용해 물리 퍼즐 챔버를 돌파하는 싱글 및 2인 협동 퍼즐 어드벤처입니다.' },
+        { appid: 730, title: 'Counter-Strike 2', genre: 'FPS · Competitive', developer: 'Valve', playtimeMinutes: 6420, lastPlayed: '2026-12-07', note: '미라지 연막·플래시 연습.', summary: '서브틱 기반 반응성과 전술적 팀플레이가 핵심인 5대5 경쟁 FPS 게임입니다.' },
+        { appid: 570, title: 'Dota 2', genre: 'MOBA · Strategy', developer: 'Valve', playtimeMinutes: 8190, lastPlayed: '2026-12-05', note: '서포터 와드 타이밍 체크.', summary: '100명 이상의 개성 있는 영웅과 깊이 있는 아이템 전략이 펼쳐지는 팀 대전 MOBA입니다.' },
+        { appid: 440, title: 'Team Fortress 2', genre: 'FPS · Class Shooter', developer: 'Valve', playtimeMinutes: 3920, lastPlayed: '2026-11-25', note: '페이로드 캐주얼 로테이션.', summary: '9개 병과가 각기 다른 역할과 무기로 맞붙는 클래식 팀 기반 슈터 게임입니다.' },
+        { appid: 1086940, title: "Baldur's Gate 3", genre: 'RPG · Turn-Based', developer: 'Larian Studios', playtimeMinutes: 7100, lastPlayed: '2026-12-04', note: '3막 파티 전술 메모.', summary: '선택과 주사위 판정, 턴제 전투가 어우러진 정통 파티 기반 롤플레잉 게임입니다.' },
+        { appid: 1091500, title: 'Cyberpunk 2077', genre: 'Action RPG · Sci-Fi', developer: 'CD PROJEKT RED', playtimeMinutes: 3450, lastPlayed: '2026-11-20', note: '나이트 시티 의뢰 및 퀵핵 세팅.', summary: '거대 도시 나이트 시티에서 사이버웨어와 퀵핵, 선택지로 서사를 풀어나가는 오픈월드 RPG입니다.' },
+        { appid: 1174180, title: 'Red Dead Redemption 2', genre: 'Action · Adventure', developer: 'Rockstar Games', playtimeMinutes: 4680, lastPlayed: '2026-11-18', note: '캠프 사냥 및 황야 탐험.', summary: '반 더 린드 갱단과 아서 모건의 서부 개척 시대를 그린 방대한 액션 어드벤처입니다.' },
+        { appid: 814380, title: 'Sekiro: Shadows Die Twice', genre: 'Action · Soulslike', developer: 'FromSoftware', playtimeMinutes: 2290, lastPlayed: '2026-11-15', note: '튕겨내기 리듬 감각 유지.', summary: '센고쿠 시대 일본을 배경으로 튕겨내기 검극과 의수 도구를 활용하는 액션 게임입니다.' },
+        { appid: 553850, title: 'HELLDIVERS 2', genre: 'Co-op · Third-Person Shooter', developer: 'Arrowhead Game Studios', playtimeMinutes: 1840, lastPlayed: '2026-12-01', note: '분대 스트라타젬 조합.', summary: '스트라타젬 호출과 분대 협동이 중요한 4인 코옵 3인칭 슈터 게임입니다.' },
+        { appid: 2379780, title: 'Balatro', genre: 'Roguelike · Deckbuilder', developer: 'LocalThunk', playtimeMinutes: 1520, lastPlayed: '2026-12-08', note: '고배율 조커 시너지 조합.', summary: '포커 족보에 조커·타로·행성 카드를 결합해 폭발적인 배수를 만드는 덱빌더 로그라이크입니다.' },
+        { appid: 105600, title: 'Terraria', genre: 'Sandbox · Adventure', developer: 'Re-Logic', playtimeMinutes: 3180, lastPlayed: '2026-11-09', note: '하드모드 보스 아레나 정비.', summary: '채굴과 건축, 탐험과 보스 전투를 자유롭게 즐길 수 있는 2D 샌드박스 어드벤처입니다.' },
+        { appid: 292030, title: 'The Witcher 3: Wild Hunt', genre: 'RPG · Open World', developer: 'CD PROJEKT RED', playtimeMinutes: 4120, lastPlayed: '2026-10-30', note: '블러드 앤 와인 의뢰 진행.', summary: '몬스터 사냥꾼 게롤트의 여정과 의뢰, 확장팩 스토리까지 담긴 오픈월드 RPG입니다.' },
+        { appid: 427520, title: 'Factorio', genre: 'Simulation · Automation', developer: 'Wube Software', playtimeMinutes: 5890, lastPlayed: '2026-11-27', note: '철도 라인 처리량 최적화.', summary: '외계 행성에서 자원 채굴부터 공장 라인, 열차 물류, 방어선까지 자동화하는 시뮬레이션입니다.' },
+        { appid: 391540, title: 'Undertale', genre: 'RPG · Indie', developer: 'tobyfox', playtimeMinutes: 640, lastPlayed: '2026-10-19', note: '불살 루트 기록.', summary: '탄막 회피 전투와 자비로운 선택으로 이야기를 풀어나가는 개성 넘치는 인디 RPG입니다.' },
+        { appid: 251570, title: '7 Days to Die', genre: 'Survival · Crafting', developer: 'The Fun Pimps', playtimeMinutes: 2140, lastPlayed: '2026-11-04', note: '7일차 호드 방어 기지 보강.', summary: '탐색과 제작, 기지 건설과 주기적인 호드 방어가 결합된 오픈월드 생존 게임입니다.' },
+        { appid: 242760, title: 'The Forest', genre: 'Survival · Horror', developer: 'Endnight Games', playtimeMinutes: 1290, lastPlayed: '2026-10-12', note: '동굴 탐사 체크리스트.', summary: '외딴 숲에서 생존하며 거점을 짓고 지하 동굴의 비밀을 탐험하는 서바이벌 게임입니다.' },
+        { appid: 271590, title: 'Grand Theft Auto V', genre: 'Action · Open World', developer: 'Rockstar North', playtimeMinutes: 4950, lastPlayed: '2026-11-22', note: '습격 준비 미션.', summary: '로스 산토스와 블레인 카운티를 무대로 싱글 스토리와 온라인 콘텐츠를 즐기는 오픈월드 액션입니다.' },
+        { appid: 892970, title: 'Valheim', genre: 'Survival · Co-op', developer: 'Iron Gate AB', playtimeMinutes: 2760, lastPlayed: '2026-11-02', note: '롱쉽 평원 원정.', summary: '북유럽 신화 세계에서 항해와 건축, 제작, 거대 보스 토벌을 펼치는 협동 생존 게임입니다.' },
+        { appid: 632360, title: 'Risk of Rain 2', genre: 'Action · Roguelike', developer: 'Hopoo Games', playtimeMinutes: 1960, lastPlayed: '2026-11-14', note: '이클립스 난이도 도전.', summary: '시간이 지날수록 거세지는 위협 속에서 아이템 중첩으로 강해지는 3D 로그라이크 슈터입니다.' },
+        { appid: 1938090, title: 'Call of Duty', genre: 'FPS · Competitive', developer: 'Activision', playtimeMinutes: 2580, lastPlayed: '2026-12-02', note: '무장 세팅 및 반동 제어.', summary: '빠른 템포의 멀티플레이어 전투와 커스텀 무장 시스템을 갖춘 슈터 허브입니다.' }
+      ];
+
+      // Expanded popular Steam titles so search & instant deck additions cover far more known games
+      const EXTRA_POPULAR_STEAM_GAMES = [
+        { appid: 400, title: 'Portal', genre: 'Puzzle · Action', developer: 'Valve', summary: '포털 건의 개념을 처음 선보인 오리지널 물리 퍼즐 액션 게임입니다.' },
+        { appid: 220, title: 'Half-Life 2', genre: 'FPS · Sci-Fi', developer: 'Valve', summary: '고든 프리맨이 17번 지구로 돌아와 펼치는 스토리 중심 FPS 명작입니다.' },
+        { appid: 500, title: 'Left 4 Dead', genre: 'Co-op · FPS', developer: 'Valve', summary: '감염자 무리에 맞서 생존자 4인이 협력해 탈출하는 코옵 슈터입니다.' },
+        { appid: 550, title: 'Left 4 Dead 2', genre: 'Co-op · FPS', developer: 'Valve', summary: '근접 무기와 특수 감염자, 다양한 캠페인이 추가된 4인 협동 슈터입니다.' },
+        { appid: 945360, title: 'Among Us', genre: 'Party · Social Deduction', developer: 'Innersloth', summary: '임무 수행과 추리를 통해 크루원과 임포스터가 심리전을 벌이는 멀티플레이 게임입니다.' },
+        { appid: 1774580, title: 'PUBG: BATTLEGROUNDS', genre: 'Battle Royale · Shooter', developer: 'Krafton', summary: '좁아지는 전장에서 최후의 1인 또는 스쿼드를 가리는 배틀로얄 슈터입니다.' },
+        { appid: 252490, title: 'Rust', genre: 'Survival · Multiplayer', developer: 'Facepunch Studios', summary: '자원 채집과 기지 건설, 다른 플레이어와의 경쟁이 펼쳐지는 멀티플레이 생존 게임입니다.' },
+        { appid: 322330, title: "Don't Starve Together", genre: 'Survival · Co-op', developer: 'Klei Entertainment', summary: '기괴하고 매력적인 황야에서 계절과 몬스터를 이겨내는 협동 생존 게임입니다.' },
+        { appid: 431960, title: 'Wallpaper Engine', genre: 'Utility · Live Wallpaper', developer: 'Wallpaper Engine Team', summary: '인터랙티브 라이브 배경화면과 오디오 반응형 월페이퍼를 구동하는 유틸리티입니다.' },
+        { appid: 268910, title: 'Cuphead', genre: 'Action · Run and Gun', developer: 'Studio MDHR', summary: '1930년대 손그림 애니메이션과 재즈 사운드, 고난도 보스전이 특징인 런앤건 액션입니다.' },
+        { appid: 504230, title: 'Celeste', genre: 'Platformer · Indie', developer: 'Matt Makes Games', summary: '정밀한 점프와 대시 조작으로 셀레스트 산 정상에 오르는 플랫포머 게임입니다.' },
+        { appid: 1817070, title: "Marvel's Spider-Man Remastered", genre: 'Action · Open World', developer: 'Insomniac Games', summary: '웹스윙과 공중 콤보 액션으로 뉴욕을 누비는 슈퍼히어로 오픈월드 게임입니다.' },
+        { appid: 2322010, title: 'God of War Ragnarök', genre: 'Action · Adventure', developer: 'Santa Monica Studio', summary: '크레토스와 아트레우스가 북유럽 신화의 라그나로크를 마주하는 액션 어드벤처입니다.' },
+        { appid: 1593500, title: 'God of War', genre: 'Action · Adventure', developer: 'Santa Monica Studio', summary: '아들과 함께 북유럽 여정에 오른 크레토스의 서사를 그린 액션 어드벤처입니다.' },
+        { appid: 1966720, title: 'Lethal Company', genre: 'Co-op · Horror', developer: 'Zeekerss', summary: '폐기된 위성 시설에서 고철을 회수하며 할당량을 채우는 협동 공포 게임입니다.' },
+        { appid: 1623730, title: 'Palworld', genre: 'Survival · Open World', developer: 'Pocketpair', summary: '신비한 생명체 팰과 함께 탐험, 전투, 거점 제작을 즐기는 오픈월드 생존 게임입니다.' },
+        { appid: 1203220, title: 'NARAKA: BLADEPOINT', genre: 'Action · Battle Royale', developer: '24 Entertainment', summary: '그래플링 훅과 무협 근접 공방이 결합된 60인 액션 배틀로얄입니다.' },
+        { appid: 289070, title: "Sid Meier's Civilization VI", genre: 'Strategy · Turn-Based', developer: 'Firaxis Games', summary: '선사 시대부터 미래까지 문명을 발전시켜 승리 조건을 달성하는 턴제 전략 게임입니다.' },
+        { appid: 394360, title: 'Hearts of Iron IV', genre: 'Strategy · Grand Strategy', developer: 'Paradox Development Studio', summary: '제2차 세계대전 시기를 배경으로 국가의 산업과 외교, 군사 전략을 지휘하는 대전략입니다.' },
+        { appid: 275850, title: "No Man's Sky", genre: 'Exploration · Survival', developer: 'Hello Games', summary: '절차적으로 생성되는 방대한 우주와 행성을 탐사하고 기지를 짓는 SF 어드벤처입니다.' },
+        { appid: 381210, title: 'Dead by Daylight', genre: 'Horror · Multiplayer', developer: 'Thunderful Publishing', summary: '1명의 살인마와 4명의 생존자가 심리전과 추격전을 펼치는 비대칭 멀티플레이 호러입니다.' },
+        { appid: 218620, title: 'PAYDAY 2', genre: 'Co-op · FPS', developer: 'OVERKILL Software', summary: '은밀 잠입부터 대규모 교전까지 다양한 강도 작전을 수행하는 4인 협동 슈터입니다.' },
+        { appid: 1426210, title: 'It Takes Two', genre: 'Co-op · Adventure', developer: 'Hazelight Studios', summary: '2인 협동 플레이 전용으로 설계된 다채로운 기믹의 어드벤처 게임입니다.' },
+        { appid: 1794680, title: 'Vampire Survivors', genre: 'Action · Roguelite', developer: 'poncle', summary: '자동 공격과 무기 진화 조합으로 몰려오는 몬스터 군단을 쓸어버리는 로그라이트입니다.' }
+      ];
+
+      // Akamai Steam artwork candidates
+      function getSteamHeaderUrl(appid) {
+        return `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appid}/header.jpg`;
+      }
+
+      function getSteamLibraryPortraitUrl(appid) {
+        return `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appid}/library_600x900.jpg`;
+      }
+
+      function getSteamHeroUrl(appid) {
+        return `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${appid}/library_hero.jpg`;
+      }
+
+      function buildArtworkCandidates(appid, preferPortrait = false) {
+        const id = Number(appid);
+        if (!id) return [];
+        if (preferPortrait) {
+          return [
+            getSteamLibraryPortraitUrl(id),
+            getSteamHeaderUrl(id),
+            getSteamHeroUrl(id)
+          ];
+        }
+        return [
+          getSteamHeaderUrl(id),
+          getSteamHeroUrl(id),
+          getSteamLibraryPortraitUrl(id)
+        ];
+      }
+
+      // Clean SVG fallback card
+      function getFallbackArtwork(appid, title, isPortraitSlot = false) {
+        const safeTitle = String(title || `APP ${appid}`)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .slice(0, 26);
+        const safeId = Number(appid) || 0;
+
+        if (isPortraitSlot) {
+          const svg = `
+            <svg xmlns="http://www.w3.org/2000/svg" width="600" height="900" viewBox="0 0 600 900">
+              <rect width="600" height="900" fill="#ffffff"/>
+              <rect x="0" y="740" width="600" height="160" fill="#f5f5f7"/>
+              <rect x="44" y="54" width="10" height="36" rx="5" fill="#1d1d1f"/>
+              <text x="66" y="80" fill="#6e6e73" font-family="-apple-system, Inter, sans-serif" font-size="18" font-weight="600">APPID ${safeId}</text>
+              <text x="44" y="430" fill="#1d1d1f" font-family="-apple-system, Inter, sans-serif" font-size="38" font-weight="600">${safeTitle}</text>
+              <text x="44" y="828" fill="#6e6e73" font-family="-apple-system, Inter, sans-serif" font-size="16" font-weight="500">STEAM CARD</text>
+            </svg>
+          `.trim();
+          return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+        }
+
+        const svg = `
+          <svg xmlns="http://www.w3.org/2000/svg" width="600" height="280" viewBox="0 0 600 280">
+            <rect width="600" height="280" fill="#ffffff"/>
+            <rect x="0" y="220" width="600" height="60" fill="#f5f5f7"/>
+            <rect x="28" y="28" width="8" height="28" rx="4" fill="#1d1d1f"/>
+            <text x="46" y="48" fill="#6e6e73" font-family="-apple-system, Inter, sans-serif" font-size="14" font-weight="600">APPID ${safeId}</text>
+            <text x="28" y="146" fill="#1d1d1f" font-family="-apple-system, Inter, sans-serif" font-size="30" font-weight="600">${safeTitle}</text>
+            <text x="28" y="256" fill="#6e6e73" font-family="-apple-system, Inter, sans-serif" font-size="13" font-weight="500">STEAM CARD</text>
+          </svg>
+        `.trim();
+        return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+      }
+
+      function bindArtworkChain(imgEl, appid, title, options = {}) {
+        if (!imgEl) return;
+        const preferPortrait = Boolean(options.preferPortrait);
+        const queue = buildArtworkCandidates(appid, preferPortrait);
+        let attempt = 0;
+
+        imgEl.classList.remove('is-ratio-mismatch');
+
+        const tryNext = () => {
+          if (attempt < queue.length) {
+            const nextUrl = queue[attempt++];
+            imgEl.src = nextUrl;
+          } else {
+            imgEl.onerror = null;
+            imgEl.onload = null;
+            imgEl.classList.remove('is-ratio-mismatch');
+            imgEl.src = getFallbackArtwork(appid, title, preferPortrait);
+          }
+        };
+
+        imgEl.onload = () => {
+          imgEl.classList.remove('is-ratio-mismatch');
+        };
+
+        imgEl.onerror = () => {
+          tryNext();
+        };
+
+        if (queue.length > 0) {
+          tryNext();
+        } else {
+          imgEl.src = getFallbackArtwork(appid, title, preferPortrait);
+        }
+      }
+
+      function lookupCatalogEntry(appid) {
+        const id = Number(appid);
+        return STEAM_CATALOG.find((c) => c.appid === id) || EXTRA_POPULAR_STEAM_GAMES.find((c) => c.appid === id) || null;
+      }
+
+      // Ensure every library item has a card entry
+      function ensureCardForEntry(entry, existingList = []) {
+        const appid = Number(entry?.appid ?? entry?.appId);
+        const catalogHit = lookupCatalogEntry(appid);
+        const prevHit = existingList.find((g) => Number(g.appid) === appid);
+        const mins =
+          typeof entry?.playtime_forever === 'number'
+            ? entry.playtime_forever
+            : typeof entry?.playtimeMinutes === 'number'
+              ? entry.playtimeMinutes
+              : prevHit?.playtimeMinutes ?? catalogHit?.playtimeMinutes ?? 0;
+        const lastPlayed =
+          typeof entry?.rtime_last_played === 'number' && entry.rtime_last_played > 0
+            ? formatDateFromUnix(entry.rtime_last_played)
+            : entry?.lastPlayed || prevHit?.lastPlayed || catalogHit?.lastPlayed || '';
+
+        return {
+          appid,
+          title: entry?.name || entry?.title || prevHit?.title || catalogHit?.title || `Steam App ${appid}`,
+          genre: entry?.genre || prevHit?.genre || catalogHit?.genre || 'Steam Game',
+          developer: entry?.developer || prevHit?.developer || catalogHit?.developer || 'Steam Catalog',
+          summary: entry?.summary || prevHit?.summary || catalogHit?.summary || '내 Steam 카드 라이브러리에 저장된 게임입니다.',
+          playtimeMinutes: mins,
+          lastPlayed,
+          note: prevHit?.note ?? String(entry?.note ?? catalogHit?.note ?? '')
+        };
+      }
+
+      function createSampleGames() {
+        return STEAM_CATALOG.map((item) => ({ ...item }));
+      }
+
+      function createDefaultState() {
+        return {
+          activeIndex: 0,
+          flipped: false,
+          games: createSampleGames()
+        };
+      }
+
+      let appState = loadAppState();
+      let apiCfg = loadApiCfg();
+      let playSession = null;
+
+      const swipe = {
+        active: false,
+        startX: 0,
+        dx: 0,
+        pointerId: null,
+        moved: false
+      };
+
+      // DOM element references
+      const cardStage = document.getElementById('cardStage');
+      const deckViewport = document.getElementById('deckViewport');
+      const outsideCardBar = document.getElementById('outsideCardBar');
+      const cardDots = document.getElementById('cardDots');
+      const homeCardBtn = document.getElementById('homeCardBtn');
+      const searchToggleBtn = document.getElementById('searchToggleBtn');
+      const searchFieldWrap = document.getElementById('searchFieldWrap');
+      const cardSearchInput = document.getElementById('cardSearchInput');
+      const closeSearchBtn = document.getElementById('closeSearchBtn');
+      const cardSearchResults = document.getElementById('cardSearchResults');
+
+      const playOverlay = document.getElementById('playOverlay');
+      const playOverlayCover = document.getElementById('playOverlayCover');
+      const playOverlayTitle = document.getElementById('playOverlayTitle');
+      const playOverlayClock = document.getElementById('playOverlayClock');
+      const stopPlayOverlayBtn = document.getElementById('stopPlayOverlayBtn');
+
+      const openSyncModalBtn = document.getElementById('openSyncModalBtn');
+      const dockLoginBtn = document.getElementById('dockLoginBtn');
+      const syncModal = document.getElementById('syncModal');
+      const closeSyncModalBtn = document.getElementById('closeSyncModalBtn');
+      const loggedInAccountBox = document.getElementById('loggedInAccountBox');
+      const loggedInSteamIdText = document.getElementById('loggedInSteamIdText');
+      const logoutSteamBtn = document.getElementById('logoutSteamBtn');
+      const steamOpenIdLoginBtn = document.getElementById('steamOpenIdLoginBtn');
+      const returnHomeFromAccountBtn = document.getElementById('returnHomeFromAccountBtn');
+      const openidCallbackInput = document.getElementById('openidCallbackInput');
+      const applyOpenIdBtn = document.getElementById('applyOpenIdBtn');
+      const steamApiForm = document.getElementById('steamApiForm');
+      const apiKeyInput = document.getElementById('apiKeyInput');
+      const steamIdInput = document.getElementById('steamIdInput');
+      const proxyUrlInput = document.getElementById('proxyUrlInput');
+      const publicProxyCheck = document.getElementById('publicProxyCheck');
+      const rememberKeyCheck = document.getElementById('rememberKeyCheck');
+      const fetchApiBtn = document.getElementById('fetchApiBtn');
+      const loadSampleBtn = document.getElementById('loadSampleBtn');
+      const syncStatusText = document.getElementById('syncStatusText');
+      const copyJsonBtn = document.getElementById('copyJsonBtn');
+      const downloadJsonBtn = document.getElementById('downloadJsonBtn');
+      const jsonTextarea = document.getElementById('jsonTextarea');
+      const mergeJsonBtn = document.getElementById('mergeJsonBtn');
+      const replaceJsonBtn = document.getElementById('replaceJsonBtn');
+
+      function loadAppState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return createDefaultState();
+          const parsed = JSON.parse(raw);
+          const rawGames = Array.isArray(parsed.games) && parsed.games.length ? parsed.games : createSampleGames();
+          const games = rawGames.map((g) => ensureCardForEntry(g, rawGames));
+          const activeIndex = Math.max(0, Math.min(games.length - 1, Number(parsed.activeIndex) || 0));
+          return {
+            activeIndex,
+            flipped: Boolean(parsed.flipped),
+            games
+          };
+        } catch {
+          return createDefaultState();
+        }
+      }
+
+      function saveAppState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+
+      function loadApiCfg() {
+        try {
+          const raw = localStorage.getItem(API_KEY_STORAGE);
+          if (!raw) return { apiKey: '', steamId: '', proxyUrl: '', publicProxy: true, rememberKey: false };
+          const parsed = JSON.parse(raw);
+          return {
+            apiKey: parsed.rememberKey ? (parsed.apiKey || '') : '',
+            steamId: parsed.steamId || '',
+            proxyUrl: parsed.proxyUrl || '',
+            publicProxy: parsed.publicProxy !== false,
+            rememberKey: Boolean(parsed.rememberKey)
+          };
+        } catch {
+          return { apiKey: '', steamId: '', proxyUrl: '', publicProxy: true, rememberKey: false };
+        }
+      }
+
+      function saveApiCfg(next) {
+        apiCfg = {
+          apiKey: next.rememberKey ? (next.apiKey || '') : '',
+          steamId: next.steamId || '',
+          proxyUrl: next.proxyUrl || '',
+          publicProxy: Boolean(next.publicProxy),
+          rememberKey: Boolean(next.rememberKey)
+        };
+        try {
+          localStorage.setItem(API_KEY_STORAGE, JSON.stringify(apiCfg));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatHours(minutes) {
+        const mins = Math.max(0, Math.round(Number(minutes) || 0));
+        if (mins === 0) return '0h';
+        return `${(mins / 60).toFixed(1).replace(/\.0$/, '')}h`;
+      }
+
+      function formatClock(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+        const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+        const ss = String(s % 60).padStart(2, '0');
+        return `${hh}:${mm}:${ss}`;
+      }
+
+      function formatDateFromUnix(unixSec) {
+        if (!unixSec) return '';
+        const d = new Date(unixSec * 1000);
+        if (Number.isNaN(d.getTime())) return '';
+        return d.toISOString().slice(0, 10);
+      }
+
+      function todayStr() {
+        return new Date().toISOString().slice(0, 10);
+      }
+
+      function setSyncStatus(message, isError = false) {
+        if (!syncStatusText) return;
+        syncStatusText.textContent = message;
+        syncStatusText.classList.remove('hidden');
+        syncStatusText.classList.toggle('text-red-700', Boolean(isError));
+        syncStatusText.classList.toggle('bg-red-50', Boolean(isError));
+        syncStatusText.classList.toggle('text-[#1d1d1f]', !isError);
+        syncStatusText.classList.toggle('bg-[#f5f5f7]', !isError);
+      }
+
+      function getActiveGame() {
+        if (!appState.games.length) return null;
+        appState.activeIndex = Math.max(0, Math.min(appState.games.length - 1, appState.activeIndex));
+        return appState.games[appState.activeIndex];
+      }
+
+      function setActiveIndex(nextIndex, options = {}) {
+        if (!appState.games.length) return;
+        const len = appState.games.length;
+        const wrapped = ((nextIndex % len) + len) % len;
+        appState.activeIndex = wrapped;
+        if (!options.keepFlipped) {
+          appState.flipped = false;
+        }
+        saveAppState();
+        renderAll();
+      }
+
+      function toggleFlipActiveCard() {
+        if (!appState.games.length) return;
+        appState.flipped = !appState.flipped;
+        saveAppState();
+        renderDeck();
+      }
+
+      // Render side-by-side 3D deck viewport
+      function renderDeck() {
+        const games = appState.games;
+        deckViewport.innerHTML = '';
+
+        if (!games.length) {
+          deckViewport.innerHTML = `
+            <div class="w-full max-w-[460px] aspect-[460/215] rounded-[26px] bg-white border border-black/[0.08] flex flex-col items-center justify-center p-6 text-center gap-3">
+              <p class="text-sm font-medium text-[#1d1d1f]">표시할 Steam 카드가 없습니다.</p>
+              <button id="emptyRestoreBtn" type="button" class="px-4 py-1.5 rounded-full bg-[#1d1d1f] text-white text-xs font-medium">기본 카탈로그 불러오기</button>
+            </div>
+          `;
+          const restoreBtn = document.getElementById('emptyRestoreBtn');
+          if (restoreBtn) {
+            restoreBtn.addEventListener('click', () => {
+              appState.games = createSampleGames();
+              appState.activeIndex = 0;
+              appState.flipped = false;
+              saveAppState();
+              renderAll();
+            });
+          }
+          return;
+        }
+
+        const total = games.length;
+        const activeIdx = appState.activeIndex;
+        const prevIdx = total > 1 ? (activeIdx - 1 + total) % total : null;
+        const nextIdx = total > 1 ? (activeIdx + 1) % total : null;
+
+        const slots = [];
+        if (prevIdx !== null && prevIdx !== activeIdx) {
+          slots.push({ index: prevIdx, role: 'prev' });
+        }
+        slots.push({ index: activeIdx, role: 'active' });
+        if (nextIdx !== null && nextIdx !== activeIdx && nextIdx !== prevIdx) {
+          slots.push({ index: nextIdx, role: 'next' });
+        }
+
+        slots.forEach(({ index, role }) => {
+          const game = games[index];
+          const isActive = role === 'active';
+          const isFlipped = isActive && appState.flipped;
+
+          const slide = document.createElement('div');
+          slide.dataset.role = role;
+          slide.dataset.index = String(index);
+
+          if (isActive) {
+            slide.className = 'card-slide w-full max-w-[460px] shrink-0 cursor-pointer z-10';
+          } else {
+            slide.className = 'card-slide hidden sm:block sm:w-[220px] md:w-[250px] shrink-0 opacity-55 hover:opacity-80 cursor-pointer';
+          }
+
+          slide.innerHTML = `
+            <div class="flip-box">
+              <div class="flip-inner ${isFlipped ? 'is-flipped' : ''}">
+                <!-- Front face -->
+                <div class="flip-face ${isActive ? 'flip-face-active' : ''}">
+                  <div class="artwork-frame">
+                    <img class="artwork-img" alt="${escapeHtml(game.title)}" />
+                  </div>
+                </div>
+
+                <!-- Back face -->
+                <div class="flip-face flip-face-back p-5 justify-between text-left">
+                  <div class="space-y-1.5 min-h-0">
+                    <div class="flex items-center justify-between gap-2 text-[11px] font-medium text-[#6e6e73]">
+                      <span>AppID ${escapeHtml(game.appid)}</span>
+                      <span>${escapeHtml(game.genre)}</span>
+                    </div>
+                    <h3 class="text-base font-semibold tracking-tight text-[#1d1d1f] truncate">${escapeHtml(game.title)}</h3>
+                    <p class="text-xs text-[#6e6e73] line-clamp-2 leading-relaxed">${escapeHtml(game.summary)}</p>
+                  </div>
+
+                  <div class="pt-2 border-t border-black/[0.06] flex items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      value="${escapeHtml(game.note || '')}"
+                      placeholder="개인 메모 입력..."
+                      data-note-appid="${escapeHtml(game.appid)}"
+                      class="card-note-input flex-1 bg-[#f5f5f7] focus:bg-white border border-black/[0.08] focus:border-[#1d1d1f] rounded-full px-3 py-1 text-[11px] text-[#1d1d1f] placeholder-[#6e6e73] focus:outline-none min-w-0"
+                    />
+                    <span class="text-[11px] font-medium text-[#6e6e73] shrink-0">${escapeHtml(formatHours(game.playtimeMinutes))}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+
+          const imgEl = slide.querySelector('.artwork-img');
+          bindArtworkChain(imgEl, game.appid, game.title, { preferPortrait: false });
+
+          const noteInput = slide.querySelector('.card-note-input');
+          if (noteInput) {
+            noteInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+            noteInput.addEventListener('click', (e) => e.stopPropagation());
+            noteInput.addEventListener('input', (e) => {
+              game.note = e.target.value;
+              saveAppState();
+            });
+          }
+
+          slide.addEventListener('click', () => {
+            if (swipe.moved) return;
+            if (isActive) {
+              toggleFlipActiveCard();
+            } else {
+              setActiveIndex(index);
+            }
+          });
+
+          deckViewport.appendChild(slide);
+        });
+      }
+
+      // Render title, playtime, flip, and play controls under active card
+      function renderOutsideBar() {
+        const game = getActiveGame();
+        if (!game) {
+          outsideCardBar.innerHTML = '';
+          return;
+        }
+
+        outsideCardBar.innerHTML = `
+          <div class="min-w-0">
+            <div class="text-sm font-semibold tracking-tight text-[#1d1d1f] truncate">${escapeHtml(game.title)}</div>
+            <div class="text-xs text-[#6e6e73]">${escapeHtml(formatHours(game.playtimeMinutes))}${game.lastPlayed ? ` · ${escapeHtml(game.lastPlayed)}` : ''}</div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              id="flipCardBtn"
+              type="button"
+              class="px-3.5 py-1.5 rounded-full bg-[#ffffff] hover:bg-[#e8e8ed] border border-black/[0.08] text-xs font-medium text-[#1d1d1f] transition"
+            >
+              ${appState.flipped ? '앞면' : 'Flip'}
+            </button>
+            <button
+              id="playGameBtn"
+              type="button"
+              class="px-4 py-1.5 rounded-full bg-[#1d1d1f] hover:bg-[#3a3a3c] text-white text-xs font-medium transition"
+            >
+              Play
+            </button>
+          </div>
+        `;
+
+        const flipBtn = document.getElementById('flipCardBtn');
+        if (flipBtn) {
+          flipBtn.addEventListener('click', () => toggleFlipActiveCard());
+        }
+
+        const playBtn = document.getElementById('playGameBtn');
+        if (playBtn) {
+          playBtn.addEventListener('click', () => startPlaySession(game));
+        }
+      }
+
+      // Render pagination dots (capped cleanly for large libraries)
+      function renderDots() {
+        const total = appState.games.length;
+        cardDots.innerHTML = '';
+        if (total <= 1) return;
+
+        const maxDots = 11;
+        let start = 0;
+        let end = total;
+
+        if (total > maxDots) {
+          const half = Math.floor(maxDots / 2);
+          start = Math.max(0, appState.activeIndex - half);
+          end = Math.min(total, start + maxDots);
+          if (end - start < maxDots) {
+            start = Math.max(0, end - maxDots);
+          }
+        }
+
+        for (let i = start; i < end; i++) {
+          const isCurrent = i === appState.activeIndex;
+          const dot = document.createElement('button');
+          dot.type = 'button';
+          dot.setAttribute('aria-label', `${i + 1}번째 카드로 이동`);
+          dot.className = isCurrent
+            ? 'h-2 w-5 rounded-full bg-[#1d1d1f] transition-all'
+            : 'h-2 w-2 rounded-full bg-black/20 hover:bg-black/40 transition-all';
+          dot.addEventListener('click', () => setActiveIndex(i));
+          cardDots.appendChild(dot);
+        }
+      }
+
+      function renderAll() {
+        renderDeck();
+        renderOutsideBar();
+        renderDots();
+      }
+
+      // Play session timer and playtime persistence
+      function startPlaySession(game) {
+        if (!game) return;
+        stopPlaySession();
+
+        const startedAt = Date.now();
+        playSession = {
+          appid: Number(game.appid),
+          title: game.title,
+          startedAt,
+          timerId: null
+        };
+
+        playOverlayTitle.textContent = game.title;
+        playOverlayClock.textContent = '00:00:00';
+        bindArtworkChain(playOverlayCover, game.appid, game.title, { preferPortrait: false });
+        playOverlay.classList.remove('hidden');
+
+        playSession.timerId = window.setInterval(() => {
+          if (!playSession) return;
+          const elapsedSec = Math.floor((Date.now() - playSession.startedAt) / 1000);
+          playOverlayClock.textContent = formatClock(elapsedSec);
+        }, 1000);
+      }
+
+      function stopPlaySession() {
+        if (!playSession) {
+          playOverlay.classList.add('hidden');
+          return;
+        }
+
+        if (playSession.timerId) {
+          window.clearInterval(playSession.timerId);
+        }
+
+        const elapsedSec = Math.max(0, Math.floor((Date.now() - playSession.startedAt) / 1000));
+        const addedMinutes = elapsedSec > 0 ? Math.max(1, Math.round(elapsedSec / 60)) : 0;
+
+        const target = appState.games.find((g) => Number(g.appid) === Number(playSession.appid));
+        if (target && addedMinutes > 0) {
+          target.playtimeMinutes = Math.max(0, Number(target.playtimeMinutes) || 0) + addedMinutes;
+          target.lastPlayed = todayStr();
+          saveAppState();
+        }
+
+        playSession = null;
+        playOverlay.classList.add('hidden');
+        renderOutsideBar();
+      }
+
+      stopPlayOverlayBtn.addEventListener('click', () => stopPlaySession());
+
+      // Search & quick-add across current library + known Steam catalog
+      function openSearch() {
+        searchFieldWrap.classList.remove('hidden');
+        searchFieldWrap.classList.add('flex');
+        window.setTimeout(() => cardSearchInput.focus(), 10);
+        renderSearchResults(cardSearchInput.value);
+      }
+
+      function closeSearch() {
+        searchFieldWrap.classList.add('hidden');
+        searchFieldWrap.classList.remove('flex');
+        cardSearchResults.classList.add('hidden');
+        cardSearchResults.innerHTML = '';
+        cardSearchInput.value = '';
+      }
+
+      function getSearchCandidates(rawQuery) {
+        const q = String(rawQuery || '').trim().toLowerCase();
+        const combined = new Map();
+
+        appState.games.forEach((g, idx) => {
+          combined.set(Number(g.appid), {
+            appid: Number(g.appid),
+            title: g.title,
+            genre: g.genre || 'Steam Game',
+            inDeck: true,
+            deckIndex: idx
+          });
+        });
+
+        [...STEAM_CATALOG, ...EXTRA_POPULAR_STEAM_GAMES].forEach((item) => {
+          const id = Number(item.appid);
+          if (!combined.has(id)) {
+            combined.set(id, {
+              appid: id,
+              title: item.title,
+              genre: item.genre || 'Steam Catalog',
+              inDeck: false,
+              deckIndex: -1
+            });
+          }
+        });
+
+        const list = Array.from(combined.values());
+        if (!q) return list.slice(0, 8);
+
+        return list
+          .filter((item) => {
+            const titleMatch = String(item.title || '').toLowerCase().includes(q);
+            const appidMatch = String(item.appid || '').includes(q);
+            const genreMatch = String(item.genre || '').toLowerCase().includes(q);
+            return titleMatch || appidMatch || genreMatch;
+          })
+          .slice(0, 10);
+      }
+
+      function renderSearchResults(query) {
+        const matches = getSearchCandidates(query);
+        if (!matches.length) {
+          cardSearchResults.innerHTML = `<div class="px-4 py-3 text-xs text-[#6e6e73]">일치하는 Steam 게임이 없습니다.</div>`;
+          cardSearchResults.classList.remove('hidden');
+          return;
+        }
+
+        cardSearchResults.innerHTML = matches
+          .map((item) => `
+            <button
+              type="button"
+              data-search-appid="${escapeHtml(item.appid)}"
+              data-search-index="${escapeHtml(item.deckIndex)}"
+              class="w-full px-4 py-2.5 text-left hover:bg-[#f5f5f7] flex items-center justify-between gap-3 border-b last:border-b-0 border-black/[0.06] transition"
+            >
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-[#1d1d1f] truncate">${escapeHtml(item.title)}</div>
+                <div class="text-[11px] text-[#6e6e73] truncate">AppID ${escapeHtml(item.appid)} · ${escapeHtml(item.genre)}</div>
+              </div>
+              <span class="text-[11px] font-medium px-2.5 py-0.5 rounded-full shrink-0 ${
+                item.inDeck ? 'bg-[#f5f5f7] text-[#1d1d1f]' : 'bg-[#1d1d1f] text-white'
+              }">
+                ${item.inDeck ? '이동' : '+ 추가'}
+              </span>
+            </button>
+          `)
+          .join('');
+
+        cardSearchResults.classList.remove('hidden');
+
+        cardSearchResults.querySelectorAll('[data-search-appid]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const appid = Number(btn.getAttribute('data-search-appid'));
+            const existingIdx = appState.games.findIndex((g) => Number(g.appid) === appid);
+
+            if (existingIdx >= 0) {
+              setActiveIndex(existingIdx);
+            } else {
+              const newCard = ensureCardForEntry({ appid }, appState.games);
+              appState.games.push(newCard);
+              saveAppState();
+              setActiveIndex(appState.games.length - 1);
+            }
+            closeSearch();
+          });
+        });
+      }
+
+      searchToggleBtn.addEventListener('click', () => {
+        if (searchFieldWrap.classList.contains('hidden')) {
+          openSearch();
+        } else {
+          closeSearch();
+        }
+      });
+
+      closeSearchBtn.addEventListener('click', () => closeSearch());
+      cardSearchInput.addEventListener('input', (e) => renderSearchResults(e.target.value));
+      cardSearchInput.addEventListener('focus', (e) => renderSearchResults(e.target.value));
+
+      homeCardBtn.addEventListener('click', () => {
+        setActiveIndex(0);
+      });
+
+      // Swipe / drag gestures on active card
+      function resetDragVisuals() {
+        const activeSlide = deckViewport.querySelector('[data-role="active"]');
+        if (activeSlide) {
+          activeSlide.classList.remove('is-dragging');
+          activeSlide.style.transform = '';
+          activeSlide.style.opacity = '';
+        }
+      }
+
+      cardStage.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button, input, textarea, a, #cardSearchResults')) return;
+        const activeSlide = deckViewport.querySelector('[data-role="active"]');
+        if (!activeSlide) return;
+
+        swipe.active = true;
+        swipe.startX = e.clientX;
+        swipe.dx = 0;
+        swipe.pointerId = e.pointerId;
+        swipe.moved = false;
+        activeSlide.classList.add('is-dragging');
+      });
+
+      cardStage.addEventListener('pointermove', (e) => {
+        if (!swipe.active || e.pointerId !== swipe.pointerId) return;
+        swipe.dx = e.clientX - swipe.startX;
+        if (Math.abs(swipe.dx) > 6) {
+          swipe.moved = true;
+        }
+        const activeSlide = deckViewport.querySelector('[data-role="active"]');
+        if (activeSlide && swipe.moved) {
+          const rot = Math.max(-8, Math.min(8, swipe.dx * 0.03));
+          const opacity = Math.max(0.72, 1 - Math.abs(swipe.dx) / 900);
+          activeSlide.style.transform = `translate3d(${swipe.dx}px, 0, 0) rotate(${rot}deg)`;
+          activeSlide.style.opacity = String(opacity);
+        }
+      });
+
+      function finishPointerSwipe(e) {
+        if (!swipe.active) return;
+        if (e && swipe.pointerId !== null && e.pointerId !== swipe.pointerId) return;
+
+        const deltaX = swipe.dx;
+        const didMove = swipe.moved;
+        swipe.active = false;
+        swipe.dx = 0;
+        swipe.pointerId = null;
+
+        resetDragVisuals();
+
+        if (didMove && Math.abs(deltaX) > 65) {
+          if (deltaX < 0) {
+            setActiveIndex(appState.activeIndex + 1);
+          } else {
+            setActiveIndex(appState.activeIndex - 1);
+          }
+        }
+
+        window.setTimeout(() => {
+          swipe.moved = false;
+        }, 0);
+      }
+
+      cardStage.addEventListener('pointerup', finishPointerSwipe);
+      cardStage.addEventListener('pointercancel', finishPointerSwipe);
+
+      // Keyboard navigation
+      document.addEventListener('keydown', (e) => {
+        const tag = (e.target && e.target.tagName) || '';
+        const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable;
+
+        if (e.key === 'Escape') {
+          if (!playOverlay.classList.contains('hidden')) {
+            stopPlaySession();
+            return;
+          }
+          if (!syncModal.classList.contains('hidden')) {
+            closeSyncModal();
+            return;
+          }
+          if (!searchFieldWrap.classList.contains('hidden')) {
+            closeSearch();
+            return;
+          }
+          if (appState.flipped) {
+            appState.flipped = false;
+            saveAppState();
+            renderDeck();
+          }
+          return;
+        }
+
+        if (isTyping) return;
+        if (!playOverlay.classList.contains('hidden') || !syncModal.classList.contains('hidden')) return;
+
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setActiveIndex(appState.activeIndex + 1);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setActiveIndex(appState.activeIndex - 1);
+        } else if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          toggleFlipActiveCard();
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          setActiveIndex(0);
+        }
+      });
+
+      // Modal & Steam OpenID / Web API / XML / JSON logic
+      function renderAccountState() {
+        const currentId = String(apiCfg.steamId || '').trim();
+        loggedInAccountBox.classList.remove('hidden');
+        if (currentId) {
+          loggedInSteamIdText.textContent = currentId;
+          logoutSteamBtn.disabled = false;
+          logoutSteamBtn.classList.remove('opacity-50', 'pointer-events-none');
+          dockLoginBtn.title = `계정: ${currentId}`;
+        } else {
+          loggedInSteamIdText.textContent = '로그인 안 됨';
+          logoutSteamBtn.disabled = true;
+          logoutSteamBtn.classList.add('opacity-50', 'pointer-events-none');
+          dockLoginBtn.title = 'Steam 로그인';
+        }
+      }
+
+      function syncModalInputsFromState() {
+        apiKeyInput.value = apiCfg.apiKey || '';
+        steamIdInput.value = apiCfg.steamId || '';
+        proxyUrlInput.value = apiCfg.proxyUrl || '';
+        publicProxyCheck.checked = Boolean(apiCfg.publicProxy);
+        rememberKeyCheck.checked = Boolean(apiCfg.rememberKey);
+        jsonTextarea.value = JSON.stringify({ games: appState.games }, null, 2);
+        renderAccountState();
+      }
+
+      function openSyncModal() {
+        syncModalInputsFromState();
+        syncStatusText.classList.add('hidden');
+        syncModal.classList.remove('hidden');
+        syncModal.style.display = 'flex';
+      }
+
+      function closeSyncModal() {
+        syncModal.classList.add('hidden');
+        syncModal.style.display = 'none';
+      }
+
+      function returnToHomeScreen() {
+        closeSyncModal();
+        closeSearch();
+        stopPlaySession();
+        setActiveIndex(0);
+      }
+
+      if (openSyncModalBtn) {
+        openSyncModalBtn.addEventListener('click', () => openSyncModal());
+      }
+      if (dockLoginBtn) {
+        dockLoginBtn.addEventListener('click', () => openSyncModal());
+      }
+      returnHomeFromAccountBtn.addEventListener('click', () => returnToHomeScreen());
+      logoutSteamBtn.addEventListener('click', () => {
+        saveApiCfg({
+          apiKey: apiCfg.rememberKey ? apiCfg.apiKey : '',
+          steamId: '',
+          proxyUrl: apiCfg.proxyUrl,
+          publicProxy: apiCfg.publicProxy,
+          rememberKey: apiCfg.rememberKey
+        });
+        steamIdInput.value = '';
+        openidCallbackInput.value = '';
+        if (!apiCfg.rememberKey) {
+          apiKeyInput.value = '';
+        }
+        renderAccountState();
+        setSyncStatus('로그아웃되었습니다.');
+      });
+      closeSyncModalBtn.addEventListener('click', () => closeSyncModal());
+      syncModal.addEventListener('click', (e) => {
+        if (e.target === syncModal) closeSyncModal();
+      });
+
+      function extractSteamId64FromInput(raw) {
+        const text = String(raw || '').trim();
+        if (!text) return '';
+        const direct64 = text.match(/\b(7656119\d{10})\b/);
+        if (direct64) return direct64[1];
+        const openIdMatch = text.match(/steamcommunity\.com\/openid\/id\/(7656119\d{10})/);
+        if (openIdMatch) return openIdMatch[1];
+        return '';
+      }
+
+      async function resolveVanityToSteamId64ViaXml(vanity, customProxy, usePublicProxy) {
+        const cleanVanity = String(vanity || '').trim();
+        if (!cleanVanity) return '';
+        try {
+          const profileXmlUrl = `https://steamcommunity.com/id/${encodeURIComponent(cleanVanity)}/?xml=1`;
+          const fetchUrl = buildProxiedUrl(profileXmlUrl, customProxy, usePublicProxy || !customProxy);
+          const res = await fetch(fetchUrl);
+          if (!res.ok) return '';
+          const xmlText = await res.text();
+          const idMatch = xmlText.match(/<steamID64>(\d{17})<\/steamID64>/i) || xmlText.match(/\b(7656119\d{10})\b/);
+          return idMatch ? idMatch[1] : '';
+        } catch {
+          return '';
+        }
+      }
+
+      function extractVanityOrSteamId(raw) {
+        const text = String(raw || '').trim();
+        if (!text) return { steamId64: '', vanity: '' };
+        const id64 = extractSteamId64FromInput(text);
+        if (id64) return { steamId64: id64, vanity: '' };
+        const profileMatch = text.match(/steamcommunity\.com\/profiles\/(\d{17})/);
+        if (profileMatch) return { steamId64: profileMatch[1], vanity: '' };
+        const vanityMatch = text.match(/steamcommunity\.com\/id\/([A-Za-z0-9_-]+)/);
+        if (vanityMatch) return { steamId64: '', vanity: vanityMatch[1] };
+        if (/^\d{17}$/.test(text)) return { steamId64: text, vanity: '' };
+        return { steamId64: '', vanity: text };
+      }
+
+      function startSteamOpenIdLogin() {
+        let returnUrl = '';
+        let realmUrl = '';
+
+        const candidateUrls = [];
+        try {
+          candidateUrls.push(window.location.href);
+        } catch {
+          // Ignore access error
+        }
+        try {
+          if (window.parent && window.parent !== window) {
+            candidateUrls.push(window.parent.location.href);
+          }
+        } catch {
+          // Ignore cross-origin parent access error
+        }
+        try {
+          if (window.top && window.top !== window) {
+            candidateUrls.push(window.top.location.href);
+          }
+        } catch {
+          // Ignore cross-origin top access error
+        }
+        if (document.referrer) {
+          candidateUrls.push(document.referrer);
+        }
+
+        for (const raw of candidateUrls) {
+          try {
+            const parsed = new URL(raw);
+            if (
+              /^https?:$/i.test(parsed.protocol) &&
+              parsed.hostname &&
+              !parsed.hostname.endsWith('.usercontent.goog') &&
+              parsed.hostname !== 'localhost' &&
+              parsed.hostname !== '127.0.0.1'
+            ) {
+              parsed.searchParams.delete('openid.mode');
+              parsed.searchParams.delete('openid.claimed_id');
+              parsed.searchParams.delete('openid.identity');
+              parsed.searchParams.delete('openid.ns');
+              parsed.searchParams.delete('openid.op_endpoint');
+              parsed.searchParams.delete('openid.return_to');
+              parsed.searchParams.delete('openid.response_nonce');
+              parsed.searchParams.delete('openid.assoc_handle');
+              parsed.searchParams.delete('openid.signed');
+              parsed.searchParams.delete('openid.sig');
+              returnUrl = parsed.toString().split('#')[0];
+              realmUrl = parsed.origin;
+              break;
+            }
+          } catch {
+            // Try next candidate URL
+          }
+        }
+
+        if (!returnUrl || !realmUrl) {
+          setSyncStatus('현재 미리보기 도메인에서는 Steam OpenID 리다이렉트가 제한됩니다. 호스팅된 https:// 주소에서 실행하거나 SteamID64로 바로 불러오세요.', true);
+          return;
+        }
+
+        const params = new URLSearchParams({
+          'openid.ns': 'http://specs.openid.net/auth/2.0',
+          'openid.mode': 'checkid_setup',
+          'openid.return_to': returnUrl,
+          'openid.realm': realmUrl,
+          'openid.identity': 'http://specs.openid.net/auth/2.0/identifier_select',
+          'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select'
+        });
+
+        const loginUrl = `https://steamcommunity.com/openid/login?${params.toString()}`;
+        setSyncStatus('Steam 로그인 페이지로 이동 중입니다...');
+
+        try {
+          if (window.top && window.top !== window) {
+            window.top.location.href = loginUrl;
+            return;
+          }
+        } catch {
+          // Fallback to current window when top is cross-origin
+        }
+
+        window.location.href = loginUrl;
+      }
+
+      steamOpenIdLoginBtn.addEventListener('click', () => startSteamOpenIdLogin());
+
+      applyOpenIdBtn.addEventListener('click', () => {
+        const raw = openidCallbackInput.value.trim() || steamIdInput.value.trim();
+        const extracted64 = extractSteamId64FromInput(raw);
+        const parsed = extractVanityOrSteamId(raw);
+        const resolvedTarget = extracted64 || parsed.steamId64 || parsed.vanity;
+        if (resolvedTarget) {
+          steamIdInput.value = extracted64 || parsed.steamId64 || resolvedTarget;
+          saveApiCfg({
+            apiKey: apiKeyInput.value.trim(),
+            steamId: steamIdInput.value.trim(),
+            proxyUrl: proxyUrlInput.value.trim(),
+            publicProxy: publicProxyCheck.checked,
+            rememberKey: rememberKeyCheck.checked
+          });
+          fetchSteamLibrary();
+        } else {
+          setSyncStatus('URL이나 SteamID64를 입력해 주세요.', true);
+        }
+      });
+
+      openidCallbackInput.addEventListener('change', () => {
+        if (openidCallbackInput.value.trim()) {
+          applyOpenIdBtn.click();
+        }
+      });
+
+      openidCallbackInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applyOpenIdBtn.click();
+        }
+      });
+
+      function buildProxiedUrl(targetUrl, customProxy, usePublicProxy) {
+        const cleanTarget = String(targetUrl || '').trim();
+        const custom = String(customProxy || '').trim();
+        if (custom) {
+          if (custom.includes('{url}')) return custom.replace('{url}', encodeURIComponent(cleanTarget));
+          return `${custom.replace(/\/+$/, '')}/?url=${encodeURIComponent(cleanTarget)}`;
+        }
+        if (usePublicProxy) {
+          return `https://api.allorigins.win/raw?url=${encodeURIComponent(cleanTarget)}`;
+        }
+        return cleanTarget;
+      }
+
+      function getFallbackProxyUrls(targetUrl, customProxy) {
+        const cleanTarget = String(targetUrl || '').trim();
+        const list = [];
+        const custom = String(customProxy || '').trim();
+        if (custom) {
+          list.push(buildProxiedUrl(cleanTarget, custom, false));
+        }
+        list.push(cleanTarget);
+        list.push(`https://api.allorigins.win/raw?url=${encodeURIComponent(cleanTarget)}`);
+        list.push(`https://corsproxy.io/?${encodeURIComponent(cleanTarget)}`);
+        list.push(`https://thingproxy.freeboard.io/fetch/${cleanTarget}`);
+        return Array.from(new Set(list));
+      }
+
+      async function fetchTextWithFallback(targetUrl, customProxy, usePublicProxy) {
+        const candidates = usePublicProxy || customProxy
+          ? getFallbackProxyUrls(targetUrl, customProxy)
+          : [targetUrl, ...getFallbackProxyUrls(targetUrl, '')];
+
+        let lastError = null;
+        for (const candidateUrl of candidates) {
+          try {
+            const res = await fetch(candidateUrl, { cache: 'no-store' });
+            if (!res.ok) {
+              lastError = new Error(`HTTP ${res.status}`);
+              continue;
+            }
+            const text = await res.text();
+            if (!text || !text.trim()) {
+              lastError = new Error('빈 응답');
+              continue;
+            }
+            return text;
+          } catch (err) {
+            lastError = err;
+          }
+        }
+        throw lastError || new Error('네트워크 요청 실패');
+      }
+
+      async function fetchJsonWithFallback(targetUrl, customProxy, usePublicProxy) {
+        const rawText = await fetchTextWithFallback(targetUrl, customProxy, usePublicProxy);
+        try {
+          return JSON.parse(rawText);
+        } catch {
+          const wrapped = JSON.parse(rawText);
+          if (wrapped && typeof wrapped.contents === 'string') {
+            return JSON.parse(wrapped.contents);
+          }
+          throw new Error('JSON 파싱 실패');
+        }
+      }
+
+      function parseGamesFromJsonPayload(payload) {
+        if (Array.isArray(payload)) return payload;
+        if (payload && Array.isArray(payload.games)) return payload.games;
+        if (payload && payload.response && Array.isArray(payload.response.games)) return payload.response.games;
+        if (payload && payload.library && Array.isArray(payload.library.games)) return payload.library.games;
+        return null;
+      }
+
+      function parseGamesFromXmlText(xmlText) {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(xmlText, 'text/xml');
+        const gameNodes = Array.from(doc.querySelectorAll('games > game'));
+        if (!gameNodes.length) return [];
+        return gameNodes.map((node) => {
+          const appid = Number(node.querySelector('appID')?.textContent || 0);
+          const name = (node.querySelector('name')?.textContent || '').trim();
+          const hoursRaw = parseFloat((node.querySelector('hoursOnRecord')?.textContent || '0').replace(/,/g, ''));
+          const playtimeMinutes = Number.isFinite(hoursRaw) ? Math.round(hoursRaw * 60) : 0;
+          return {
+            appid,
+            name,
+            playtime_forever: playtimeMinutes
+          };
+        }).filter((g) => g.appid > 0);
+      }
+
+      function parseGamesFromProfileHtml(htmlText) {
+        const match = htmlText.match(/var\s+rgGames\s*=\s*(\[[\s\S]*?\]);/);
+        if (match && match[1]) {
+          try {
+            const arr = JSON.parse(match[1]);
+            if (Array.isArray(arr) && arr.length) {
+              return arr.map((item) => ({
+                appid: Number(item.appid || 0),
+                name: String(item.name || '').trim(),
+                playtime_forever: typeof item.playtime_forever === 'number'
+                  ? item.playtime_forever
+                  : Math.round((parseFloat(String(item.hours_forever || '0').replace(/,/g, '')) || 0) * 60),
+                rtime_last_played: Number(item.last_played || 0)
+              })).filter((g) => g.appid > 0);
+            }
+          } catch {
+            // Fall through
+          }
+        }
+        return [];
+      }
+
+      async function resolveVanityToSteamId64ViaXml(vanity, customProxy, usePublicProxy) {
+        const cleanVanity = String(vanity || '').trim();
+        if (!cleanVanity) return '';
+        try {
+          const profileXmlUrl = `https://steamcommunity.com/id/${encodeURIComponent(cleanVanity)}/?xml=1`;
+          const xmlText = await fetchTextWithFallback(profileXmlUrl, customProxy, usePublicProxy || !customProxy);
+          const idMatch = xmlText.match(/<steamID64>(\d{17})<\/steamID64>/i) || xmlText.match(/\b(7656119\d{10})\b/);
+          return idMatch ? idMatch[1] : '';
+        } catch {
+          return '';
+        }
+      }
+
+      async function resolveVanityToSteamId64(vanity, apiKey, customProxy, usePublicProxy) {
+        if (apiKey) {
+          try {
+            const vanityApiUrl = `https://api.steampowered.com/ISteamUser/ResolveVanityURL/v0001/?key=${encodeURIComponent(apiKey)}&vanityurl=${encodeURIComponent(vanity)}`;
+            const data = await fetchJsonWithFallback(vanityApiUrl, customProxy, usePublicProxy);
+            if (data?.response?.success === 1 && data?.response?.steamid) {
+              return String(data.response.steamid);
+            }
+          } catch {
+            // Fall back to XML lookup
+          }
+        }
+        return resolveVanityToSteamId64ViaXml(vanity, customProxy, usePublicProxy);
+      }
+
+      async function fetchSteamLibrary() {
+        const apiKey = apiKeyInput.value.trim();
+        const rawSteamInput = steamIdInput.value.trim();
+        const customProxy = proxyUrlInput.value.trim();
+        const usePublicProxy = publicProxyCheck.checked;
+
+        if (!rawSteamInput) {
+          setSyncStatus('SteamID64 또는 프로필 ID를 입력해 주세요.', true);
+          return;
+        }
+
+        const parsedId = extractVanityOrSteamId(rawSteamInput);
+        let steamId64 = parsedId.steamId64;
+
+        fetchApiBtn.disabled = true;
+        setSyncStatus('Steam ID 및 라이브러리를 불러오는 중입니다...');
+
+        try {
+          if (!steamId64 && parsedId.vanity) {
+            steamId64 = await resolveVanityToSteamId64(parsedId.vanity, apiKey, customProxy, usePublicProxy);
+          }
+
+          if (steamId64) {
+            steamIdInput.value = steamId64;
+            openidCallbackInput.value = steamId64;
+          }
+
+          let importedGames = [];
+          const errors = [];
+
+          if (apiKey && steamId64) {
+            try {
+              const apiUrl = `https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/?key=${encodeURIComponent(apiKey)}&steamid=${encodeURIComponent(steamId64)}&include_appinfo=1&include_played_free_games=1&format=json`;
+              const json = await fetchJsonWithFallback(apiUrl, customProxy, usePublicProxy);
+              const rawList = parseGamesFromJsonPayload(json);
+              if (Array.isArray(rawList) && rawList.length) {
+                importedGames = rawList;
+              } else {
+                errors.push('API 응답에 게임 목록이 없습니다.');
+              }
+            } catch (err) {
+              errors.push(`Web API 오류: ${err?.message || '요청 실패'}`);
+            }
+          }
+
+          if (!importedGames.length) {
+            const targetId = steamId64 || parsedId.vanity;
+            const xmlUrl = /^\d{17}$/.test(targetId)
+              ? `https://steamcommunity.com/profiles/${encodeURIComponent(targetId)}/games?tab=all&xml=1`
+              : `https://steamcommunity.com/id/${encodeURIComponent(targetId)}/games?tab=all&xml=1`;
+
+            try {
+              const xmlText = await fetchTextWithFallback(xmlUrl, customProxy, usePublicProxy || !customProxy);
+              importedGames = parseGamesFromXmlText(xmlText);
+              if (!importedGames.length) {
+                importedGames = parseGamesFromProfileHtml(xmlText);
+              }
+            } catch (err) {
+              errors.push(`공개 프로필 조회 오류: ${err?.message || '요청 실패'}`);
+            }
+          }
+
+          if (!importedGames.length) {
+            throw new Error(
+              `${errors.join(' · ') || '공개 게임 목록을 가져오지 못했습니다.'}\nSteam 프로필에서 [게임 세부 정보]를 공개로 설정하거나 API Key를 확인해 주세요.`
+            );
+          }
+
+          saveApiCfg({
+            apiKey,
+            steamId: steamId64 || rawSteamInput,
+            proxyUrl: customProxy,
+            publicProxy: usePublicProxy,
+            rememberKey: rememberKeyCheck.checked
+          });
+          renderAccountState();
+          const normalized = importedGames
+            .map((entry) => ensureCardForEntry(entry, appState.games))
+            .filter((g) => g.appid > 0);
+
+          appState.games = normalized;
+          appState.activeIndex = 0;
+          appState.flipped = false;
+          saveAppState();
+          renderAll();
+          jsonTextarea.value = JSON.stringify({ games: appState.games }, null, 2);
+          const idLabel = steamId64 ? ` (SteamID64: ${steamId64})` : '';
+          setSyncStatus(`${normalized.length}개의 Steam 게임 카드를 불러왔습니다.${idLabel}`);
+        } catch (err) {
+          setSyncStatus(
+            `불러오기 실패: ${err?.message || '알 수 없는 오류'}`,
+            true
+          );
+        } finally {
+          fetchApiBtn.disabled = false;
+        }
+      }
+
+      steamApiForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        fetchSteamLibrary();
+      });
+
+      loadSampleBtn.addEventListener('click', () => {
+        appState.games = createSampleGames();
+        appState.activeIndex = 0;
+        appState.flipped = false;
+        saveAppState();
+        renderAll();
+        jsonTextarea.value = JSON.stringify({ games: appState.games }, null, 2);
+        setSyncStatus(`기본 카탈로그 ${appState.games.length}개 카드를 불러왔습니다.`);
+      });
+
+      function applyJsonText(mode) {
+        const rawText = jsonTextarea.value.trim();
+        if (!rawText) {
+          setSyncStatus('JSON 내용을 입력해 주세요.', true);
+          return;
+        }
+
+        try {
+          const parsed = JSON.parse(rawText);
+          const list = parseGamesFromJsonPayload(parsed);
+          if (!Array.isArray(list)) {
+            setSyncStatus('올바른 게임 배열(games 또는 response.games) 형식의 JSON이 아닙니다.', true);
+            return;
+          }
+
+          const incoming = list
+            .map((item) => ensureCardForEntry(item, appState.games))
+            .filter((g) => g.appid > 0);
+
+          if (!incoming.length) {
+            setSyncStatus('유효한 appid가 포함된 게임 항목이 없습니다.', true);
+            return;
+          }
+
+          if (mode === 'merge') {
+            const mapById = new Map(appState.games.map((g) => [Number(g.appid), { ...g }]));
+            incoming.forEach((item) => {
+              const id = Number(item.appid);
+              if (mapById.has(id)) {
+                mapById.set(id, ensureCardForEntry({ ...mapById.get(id), ...item }, appState.games));
+              } else {
+                mapById.set(id, item);
+              }
+            });
+            appState.games = Array.from(mapById.values());
+            setSyncStatus(`JSON 병합 완료 (총 ${appState.games.length}개 카드).`);
+          } else {
+            appState.games = incoming;
+            setSyncStatus(`JSON 교체 완료 (${appState.games.length}개 카드).`);
+          }
+
+          appState.activeIndex = 0;
+          appState.flipped = false;
+          saveAppState();
+          renderAll();
+        } catch (err) {
+          setSyncStatus(`JSON 파싱 오류: ${err?.message || '잘못된 JSON 형식'}`, true);
+        }
+      }
+
+      mergeJsonBtn.addEventListener('click', () => applyJsonText('merge'));
+      replaceJsonBtn.addEventListener('click', () => applyJsonText('replace'));
+
+      copyJsonBtn.addEventListener('click', () => {
+        const text = jsonTextarea.value || JSON.stringify({ games: appState.games }, null, 2);
+        jsonTextarea.value = text;
+        jsonTextarea.select();
+        try {
+          document.execCommand('copy');
+          setSyncStatus('JSON이 클립보드에 복사되었습니다.');
+        } catch {
+          setSyncStatus('복사할 수 없습니다. 텍스트 영역을 직접 복사해 주세요.', true);
+        }
+      });
+
+      downloadJsonBtn.addEventListener('click', () => {
+        const payload = JSON.stringify({ games: appState.games }, null, 2);
+        const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `steam-card-deck-${todayStr()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setSyncStatus('JSON 파일을 내보냈습니다.');
+      });
+
+      // Handle OpenID redirect query/hash if user returns directly to this page
+      function checkUrlForOpenIdReturn() {
+        const href = window.location.href;
+        const decoded = decodeURIComponent(href);
+        const foundId = extractSteamId64FromInput(decoded);
+        if (foundId) {
+          steamIdInput.value = foundId;
+          openidCallbackInput.value = foundId;
+          saveApiCfg({
+            apiKey: apiCfg.apiKey,
+            steamId: foundId,
+            proxyUrl: apiCfg.proxyUrl,
+            publicProxy: apiCfg.publicProxy,
+            rememberKey: apiCfg.rememberKey
+          });
+
+          try {
+            const cleanUrl = new URL(window.location.href);
+            [
+              'openid.ns',
+              'openid.mode',
+              'openid.op_endpoint',
+              'openid.claimed_id',
+              'openid.identity',
+              'openid.return_to',
+              'openid.response_nonce',
+              'openid.assoc_handle',
+              'openid.signed',
+              'openid.sig'
+            ].forEach((k) => cleanUrl.searchParams.delete(k));
+            window.history.replaceState({}, document.title, cleanUrl.toString());
+          } catch {
+            // Ignore history replacement errors in restricted frames
+          }
+
+          openSyncModal();
+          setSyncStatus(`Steam 로그인 완료 (${foundId}) · 라이브러리를 자동으로 불러옵니다...`);
+          fetchSteamLibrary();
+        }
+      }
+
+      // Initial render
+      renderAll();
+      renderAccountState();
+      checkUrlForOpenIdReturn();
+    })();
+  </script>
+</body>
+</html>
